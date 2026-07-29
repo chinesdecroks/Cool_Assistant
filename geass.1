@@ -1,0 +1,217 @@
+import os
+import json
+import time
+import speech_recognition as sr
+import pyttsx3
+import pyautogui
+import ollama  
+
+
+# CONFIGURAÇÃO DA IA LOCAL (OLLAMA)
+
+MODELO_OLLAMA = 'llama3.2'
+
+SYSTEM_PROMPT = """
+Você é o cérebro de um assistente de voz em Python que controla o computador via PyAutoGUI.
+Sua tarefa é ler a transcrição de fala do usuário e responder EXCLUSIVAMENTE em formato JSON com a ação a ser executada.
+
+Responda APENAS um objeto JSON válido no seguinte formato:
+{
+  "acao": "<NOME_DA_ACAO>",
+  "parametro": "<PARAMETRO_OPCIONAL>",
+  "falar": "<MENSAGEM_QUE_O_ASSISTENTE_DEVE_FALAR>"
+}
+
+Ações disponíveis:
+- "ABRIR_SITE": Abre uma URL conhecida ou passada. 'parametro' deve ser a URL (ex: "https://www.youtube.com").
+- "PESQUISAR_GOOGLE": Pesquisa algo no Google. 'parametro' deve ser o termo da busca.
+- "ABRIR_NAVEGADOR": Abre o navegador web do sistema.
+- "PROXIMO_LINK": Executa 'tab'.
+- "LINK_ANTERIOR": Executa 'shift+tab'.
+- "ENTER": Pressiona 'enter' para abrir ou selecionar.
+- "CLICAR_CENTRO": Clica no centro da tela.
+- "DAR_LIKE": Dá duplo clique no centro da tela para curtir/dar like.
+- "DIGITAR": Digita uma mensagem. 'parametro' deve ser o texto a ser digitado.
+- "ROLAR_BAIXO": Rola a página para baixo.
+- "ROLAR_CIMA": Rola a página para cima.
+- "MUDAR_VELOCIDADE": Altera velocidade de rolagem. 'parametro' pode ser "lenta", "media", "rapida".
+- "SLIDE_PROXIMO": Pressiona a seta para a direita 'right'.
+- "SLIDE_ANTERIOR": Pressiona a seta para a esquerda 'left'.
+- "INICIAR_APRESENTACAO": Pressiona 'ctrl+f5' para iniciar slides.
+- "SAIR_APRESENTACAO": Pressiona 'esc' para fechar/encerrar apresentação.
+- "FECHAR_ABA": Executa 'ctrl+w'.
+- "MINIMIZAR_TUDO": Executa 'win+d'.
+- "MAXIMIZAR": Executa 'win+up'.
+- "MUDAR_JANELA": Executa 'alt+tab'.
+- "CALCULAR": Faz uma conta matemática simples. 'parametro' deve ser a expressão matemática (ex: "10+20").
+- "DESCONHECIDO": Quando não entender ou não houver comando claro.
+"""
+
+
+# INICIALIZAÇÃO DE VOZ E FALA
+
+recognizer = sr.Recognizer()
+microphone = sr.Microphone()
+engine = pyttsx3.init()
+
+# Configura voz em Português
+voices = engine.getProperty('voices')
+for voice in voices:
+    if "brazil" in voice.name.lower() or "portuguese" in voice.name.lower():
+        engine.setProperty('voice', voice.id)
+        break
+engine.setProperty('rate', 180)
+
+def falar(texto):
+    if texto:
+        print(f"🤖 Assistente: {texto}")
+        engine.say(texto)
+        engine.runAndWait()
+
+# Configurações globais
+velocidade_rolagem = 350
+
+def interpretar_comando_com_ia_local(comando_voz):
+    """Envia a frase dita para o Ollama local e retorna a ação interpretada em JSON."""
+    try:
+        response = ollama.chat(
+            model=MODELO_OLLAMA,
+            messages=[
+                {'role': 'system', 'content': SYSTEM_PROMPT},
+                {'role': 'user', 'content': f"Comando de voz do usuário: '{comando_voz}'"}
+            ],
+            options={'temperature': 0.1}
+        )
+        
+        texto_resposta = response['message']['content'].strip()
+        
+        # Limpa formatações Markdown caso o modelo retorne ```json ... ```
+        texto_resposta = texto_resposta.replace("```json", "").replace("```", "").strip()
+        
+        return json.loads(texto_resposta)
+        
+    except Exception as e:
+        print(f"Erro na IA Local: {e}")
+        return {"acao": "DESCONHECIDO", "parametro": None, "falar": "Tive um problema ao processar o comando."}
+
+# LOOP PRINCIPAL
+
+print("🎙️ Assistente com IA Local (Ollama) Iniciado!")
+falar("Sistema pronto. Como posso ajudar?")
+
+while True:
+    with microphone as source:
+        recognizer.adjust_for_ambient_noise(source, duration=0.5)
+        print("\n👂 Ouvindo...")
+        try:
+            audio = recognizer.listen(source, timeout=5, phrase_time_limit=7)
+        except sr.WaitTimeoutError:
+            continue
+
+    try:
+        texto = recognizer.recognize_google(audio, language="pt-BR").lower()
+        print(f"🗣️ Você disse: '{texto}'")
+
+        # Ignora barulhos curtos captados pelo microfone
+        if len(texto.strip()) < 3:
+            continue
+
+        # Processa o comando usando a IA Local
+        decisao = interpretar_comando_com_ia_local(texto)
+        acao = decisao.get("acao")
+        parametro = decisao.get("parametro")
+        mensagem = decisao.get("falar")
+
+        falar(mensagem)
+
+
+        # EXECUÇÃO DAS AÇÕES NO SISTEMA
+
+
+        # NAVEGAÇÃO E SITES
+        if acao == "ABRIR_SITE" and parametro:
+            os.system(f"start {parametro}")
+
+        elif acao == "PESQUISAR_GOOGLE" and parametro:
+            os.system(f"start https://www.google.com/search?q={parametro}")
+
+        elif acao == "ABRIR_NAVEGADOR":
+            os.system("start chrome" if os.name == 'nt' else "start https://www.google.com")
+
+        elif acao == "PROXIMO_LINK":
+            pyautogui.press('tab')
+
+        elif acao == "LINK_ANTERIOR":
+            pyautogui.hotkey('shift', 'tab')
+
+        elif acao == "ENTER":
+            pyautogui.press('enter')
+
+        # INTERAÇÃO EM TELA
+        elif acao == "CLICAR_CENTRO":
+            largura, altura = pyautogui.size()
+            pyautogui.click(int(largura / 2), int(altura / 2))
+
+        elif acao == "DAR_LIKE":
+            largura, altura = pyautogui.size()
+            pyautogui.doubleClick(int(largura / 2), int(altura / 2))
+
+        elif acao == "DIGITAR" and parametro:
+            pyautogui.write(parametro)
+            pyautogui.press('enter')
+
+        # ROLAGEM E VELOCIDADE
+        elif acao == "ROLAR_BAIXO":
+            pyautogui.scroll(-velocidade_rolagem)
+
+        elif acao == "ROLAR_CIMA":
+            pyautogui.scroll(velocidade_rolagem)
+
+        elif acao == "MUDAR_VELOCIDADE":
+            if parametro == "lenta":
+                velocidade_rolagem = 150
+            elif parametro == "rapida":
+                velocidade_rolagem = 750
+            else:
+                velocidade_rolagem = 350
+
+        # SLIDES E APRESENTAÇÕES
+        elif acao == "SLIDE_PROXIMO":
+            pyautogui.press('right')
+
+        elif acao == "SLIDE_ANTERIOR":
+            pyautogui.press('left')
+
+        elif acao == "INICIAR_APRESENTACAO":
+            pyautogui.hotkey('ctrl', 'f5')
+
+        elif acao == "SAIR_APRESENTACAO":
+            pyautogui.press('esc')
+
+        # GERENCIAMENTO DE JANELAS
+        elif acao == "FECHAR_ABA":
+            pyautogui.hotkey('ctrl', 'w')
+
+        elif acao == "MINIMIZAR_TUDO":
+            pyautogui.hotkey('win', 'd')
+
+        elif acao == "MAXIMIZAR":
+            pyautogui.hotkey('win', 'up')
+
+        elif acao == "MUDAR_JANELA":
+            pyautogui.hotkey('alt', 'tab')
+
+        # CÁLCULOS MATEMÁTICOS
+        elif acao == "CALCULAR" and parametro:
+            try:
+                res = eval(parametro)
+                falar(f"O resultado é {res}")
+            except:
+                falar("Não consegui calcular essa operação.")
+
+    except sr.UnknownValueError:
+        pass  # Não entendeu o áudio, apenas continua ouvindo
+    except sr.RequestError:
+        print("🤖 Erro de conexão no reconhecimento de voz.")
+    except Exception as e:
+        print(f"Erro inesperado: {e}")
