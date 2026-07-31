@@ -1,0 +1,10 @@
+{
+	"folders": [
+		{
+			"path": "../../Documents/cypress-realworld-app"
+		}
+	],
+	"settings": {
+		"typescript.tsdk": "node_modules/typescript/lib"
+	}
+}
